@@ -1,0 +1,61 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    height: 100%;
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100dvh;
+    overflow-x: hidden;
+    font-feature-settings: 'palt';
+  }
+}
+
+/* Subtle paper grain & stationery surface */
+.stationery-bg {
+  background-color: #FAF8F5;
+  background-image: radial-gradient(rgba(31, 36, 33, 0.035) 1px, transparent 0);
+  background-size: 24px 24px;
+}
+
+.dark .stationery-bg {
+  background-color: #161817;
+  background-image: radial-gradient(rgba(240, 237, 231, 0.04) 1px, transparent 0);
+  background-size: 24px 24px;
+}
+
+/* Japanese typography class toggled at root */
+.jp-font-serif .jp-text {
+  font-family: 'Noto Serif JP', 'Hiragino Mincho ProN', 'Yu Mincho', 'MS PMincho', serif;
+}
+
+.jp-font-sans .jp-text {
+  font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Meiryo', sans-serif;
+}
+
+/* Safe area padding for iPhone home indicator */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.canvas-writing-surface {
+  touch-action: none;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Hide scrollbars nicely where needed */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
