@@ -5,6 +5,7 @@ import {
   subscribeSpeechAvailability,
 } from '../utils/speech';
 import {
+  bumpDailyActivity,
   createDefaultData,
   loadStoredData,
   sanitizeImportedData,
@@ -58,7 +59,11 @@ export function useAppState() {
       const nextMastered = exists
         ? prev.mastered.filter((k) => k !== key)
         : [...prev.mastered, key];
-      return { ...prev, mastered: nextMastered };
+      return {
+        ...prev,
+        mastered: nextMastered,
+        daily: !exists ? bumpDailyActivity(prev.daily, key) : prev.daily,
+      };
     });
   }, []);
 
@@ -66,13 +71,24 @@ export function useAppState() {
     setData((prev) => {
       const exists = prev.mastered.includes(key);
       if (mastered && !exists) {
-        return { ...prev, mastered: [...prev.mastered, key] };
+        return {
+          ...prev,
+          mastered: [...prev.mastered, key],
+          daily: bumpDailyActivity(prev.daily, key),
+        };
       }
       if (!mastered && exists) {
         return { ...prev, mastered: prev.mastered.filter((k) => k !== key) };
       }
       return prev;
     });
+  }, []);
+
+  const markPracticed = useCallback((key: string) => {
+    setData((prev) => ({
+      ...prev,
+      daily: bumpDailyActivity(prev.daily, key),
+    }));
   }, []);
 
   const recordQuizAnswer = useCallback((key: string, isCorrect: boolean) => {
@@ -95,6 +111,7 @@ export function useAppState() {
         ...prev,
         quizStats: nextStats,
         mistakes: nextMistakes,
+        daily: bumpDailyActivity(prev.daily, key),
       };
     });
   }, []);
@@ -151,6 +168,16 @@ export function useAppState() {
     }));
   }, []);
 
+  const toggleAutoAdvanceQuiz = useCallback(() => {
+    setData((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        autoAdvanceQuiz: !prev.settings.autoAdvanceQuiz,
+      },
+    }));
+  }, []);
+
   const importJsonString = useCallback((rawText: string) => {
     const parsed = JSON.parse(rawText);
     const sanitized = sanitizeImportedData(parsed);
@@ -161,7 +188,7 @@ export function useAppState() {
   const resetAllProgress = useCallback(() => {
     setData((prev) => ({
       ...createDefaultData(),
-      settings: prev.settings, // preserve user's visual theme/font preferences
+      settings: prev.settings,
     }));
   }, []);
 
@@ -172,6 +199,7 @@ export function useAppState() {
     speechStatus,
     toggleMastered,
     setMastered,
+    markPracticed,
     recordQuizAnswer,
     recordQuizSessionComplete,
     removeMistake,
@@ -179,6 +207,7 @@ export function useAppState() {
     toggleTheme,
     setJpFont,
     toggleJpFont,
+    toggleAutoAdvanceQuiz,
     importJsonString,
     resetAllProgress,
   };

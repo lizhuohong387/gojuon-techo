@@ -8,6 +8,7 @@ import {
   PenTool,
   Sparkles,
   Volume2,
+  X,
 } from 'lucide-react';
 import {
   CONFUSABLE_GROUPS,
@@ -50,11 +51,11 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
   const [highlightConfusable, setHighlightConfusable] = useState(false);
   const [selectedPair, setSelectedPair] = useState<KanaPair>(KANA_LIST[0]);
   const [selectedScript, setSelectedScript] = useState<KanaScript>('hiragana');
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [showExtended, setShowExtended] = useState(false);
   const [extendedTab, setExtendedTab] = useState<'dakuon' | 'handakuon' | 'youon'>('dakuon');
   const [speechNotice, setSpeechNotice] = useState<string | null>(null);
 
-  // Organize 46 kana into horizontal rows (行) × 5 vertical columns (列: a, i, u, e, o)
   const gridRows = useMemo(() => {
     return GOJUON_ROWS.map((rowMeta) => {
       const cols: (KanaPair | null)[] = [null, null, null, null, null];
@@ -81,17 +82,20 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
       displayMode === 'katakana' ? 'katakana' : 'hiragana';
     setSelectedPair(pair);
     setSelectedScript(script);
+    setMobileSheetOpen(true);
     triggerSpeak(script === 'hiragana' ? pair.hiragana : pair.katakana);
   };
 
   const activeScript: KanaScript =
     displayMode === 'both' ? selectedScript : displayMode;
+  const activeChar =
+    activeScript === 'hiragana' ? selectedPair.hiragana : selectedPair.katakana;
   const activeKey = getKanaKey(activeScript, selectedPair.id);
   const isActiveMastered = masteredSet.has(activeKey);
   const activeConfusableGroups = getConfusableGroupsForKey(activeKey);
 
   return (
-    <div className="space-y-5">
+    <div className={`space-y-4 sm:space-y-5 ${mobileSheetOpen ? 'pb-48 lg:pb-0' : ''}`}>
       {/* Page Header & Controls */}
       <section className="bg-paper-card dark:bg-sumi-darkCard border border-paper-border dark:border-sumi-darkBorder rounded-2xl p-4 sm:p-5 shadow-stationery">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -100,7 +104,7 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
               五十音總表
             </h2>
             <p className="text-xs sm:text-sm text-sumi-muted dark:text-sumi-darkSubtle mt-1">
-              共 46 平假名＋46 片假名（橫向為「行」、直向為「列」），點擊假名即時發聲。
+              點擊任何假名即時發聲並彈出口訣卡片（橫向為「行」、直向為「列」）。
             </p>
           </div>
 
@@ -119,12 +123,12 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
         </div>
 
         {/* Display mode segmented control */}
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="mt-3.5 grid grid-cols-3 sm:inline-flex gap-1.5 sm:gap-2">
           {(
             [
-              { id: 'hiragana', label: '平假名（あ）' },
-              { id: 'katakana', label: '片假名（ア）' },
-              { id: 'both', label: '平＋片雙顯對照' },
+              { id: 'hiragana', label: '平假名 (あ)' },
+              { id: 'katakana', label: '片假名 (ア)' },
+              { id: 'both', label: '平＋片雙顯' },
             ] as { id: ChartDisplayMode; label: string }[]
           ).map((mode) => (
             <button
@@ -136,7 +140,7 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
                   setSelectedScript(mode.id);
                 }
               }}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-medium transition-all ${
+              className={`min-h-[44px] px-2.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all ${
                 displayMode === mode.id
                   ? 'bg-indigojp text-white dark:bg-indigojp-dark dark:text-sumi-darkBg shadow-sm'
                   : 'bg-paper-muted/70 dark:bg-sumi-darkMuted text-sumi-muted dark:text-sumi-darkSubtle hover:text-sumi dark:hover:text-sumi-darkText'
@@ -158,9 +162,8 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
         )}
       </section>
 
-      {/* Main Content Grid: Chart + Selected Kana Detail Card on Desktop */}
+      {/* Main Content Grid: Chart + Desktop Sticky Inspector */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left / Primary: 5-Column Gojuon Table */}
         <section className="lg:col-span-8 bg-paper-card dark:bg-sumi-darkCard border border-paper-border dark:border-sumi-darkBorder rounded-2xl p-3 sm:p-5 shadow-stationery">
           {/* Column headers (直向為列) */}
           <div className="grid grid-cols-[2.75rem_repeat(5,minmax(0,1fr))] sm:grid-cols-[3.5rem_repeat(5,minmax(0,1fr))] gap-1.5 sm:gap-2 mb-2 text-center">
@@ -240,7 +243,6 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
                           : 'border-paper-border dark:border-sumi-darkBorder bg-paper/70 dark:bg-sumi-darkBg/60 hover:border-indigojp/50 hover:bg-paper-card dark:hover:bg-sumi-darkMuted'
                       }`}
                     >
-                      {/* Mastery subtle stamp */}
                       {isMastered && (
                         <span
                           title="已掌握"
@@ -255,8 +257,6 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
                           className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-vermilion/60"
                         />
                       )}
-
-                      {/* Confusable dot */}
                       {highlightConfusable && isConfusable && (
                         <span className="absolute top-1 left-1 w-2 h-2 rounded-full bg-amber-500" />
                       )}
@@ -289,16 +289,14 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
           </div>
         </section>
 
-        {/* Right / Secondary: Selected Kana Inspector Card */}
-        <aside className="lg:col-span-4 lg:sticky lg:top-6 space-y-4">
-          <div className="bg-paper-card dark:bg-sumi-darkCard border border-paper-border dark:border-sumi-darkBorder rounded-2xl p-4 sm:p-5 shadow-stationery">
+        {/* Desktop-only Sticky Inspector Panel (Mobile uses floating Bottom Sheet below!) */}
+        <aside className="hidden lg:block lg:col-span-4 lg:sticky lg:top-6 space-y-4">
+          <div className="bg-paper-card dark:bg-sumi-darkCard border border-paper-border dark:border-sumi-darkBorder rounded-2xl p-5 shadow-stationery">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3.5">
                 <div className="w-16 h-16 rounded-2xl bg-paper-muted dark:bg-sumi-darkMuted border border-paper-border dark:border-sumi-darkBorder flex items-center justify-center">
                   <span className="jp-text text-4xl font-bold text-vermilion">
-                    {activeScript === 'hiragana'
-                      ? selectedPair.hiragana
-                      : selectedPair.katakana}
+                    {activeChar}
                   </span>
                 </div>
                 <div>
@@ -318,13 +316,7 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
 
               <button
                 type="button"
-                onClick={() =>
-                  triggerSpeak(
-                    activeScript === 'hiragana'
-                      ? selectedPair.hiragana
-                      : selectedPair.katakana
-                  )
-                }
+                onClick={() => triggerSpeak(activeChar)}
                 aria-label="播放發音"
                 className="min-h-[44px] min-w-[44px] rounded-xl bg-indigojp-soft dark:bg-indigojp-darkSoft text-indigojp dark:text-indigojp-dark flex items-center justify-center hover:opacity-90 active:scale-95 transition-all"
               >
@@ -353,8 +345,7 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
               </div>
             )}
 
-            {/* Mnemonic */}
-            <div className="mt-4 p-3 rounded-xl bg-paper-muted/70 dark:bg-sumi-darkMuted/70 text-xs sm:text-sm leading-relaxed">
+            <div className="mt-4 p-3 rounded-xl bg-paper-muted/70 dark:bg-sumi-darkMuted/70 text-sm leading-relaxed">
               <div className="text-[11px] font-semibold text-indigojp dark:text-indigojp-dark mb-1 flex items-center gap-1">
                 <Sparkles className="w-3.5 h-3.5" />
                 記憶口訣
@@ -366,7 +357,6 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
               </p>
             </div>
 
-            {/* Travel word */}
             <div className="mt-3 p-3 rounded-xl border border-paper-border dark:border-sumi-darkBorder flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[11px] text-sumi-muted dark:text-sumi-darkSubtle">
@@ -389,15 +379,14 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
               </button>
             </div>
 
-            {/* Actions */}
-            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
+            <div className="mt-4 space-y-2">
               <button
                 type="button"
                 onClick={() => onOpenPractice(selectedPair.id, activeScript)}
                 className="min-h-[46px] w-full px-4 rounded-xl bg-vermilion hover:bg-vermilion-hover text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
                 <PenTool className="w-4 h-4" />
-                <span>練習「{activeScript === 'hiragana' ? selectedPair.hiragana : selectedPair.katakana}」筆順手寫</span>
+                <span>練習「{activeChar}」筆順手寫</span>
               </button>
 
               <button
@@ -414,7 +403,6 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
               </button>
             </div>
 
-            {/* Related confusable warning if applicable */}
             {activeConfusableGroups.length > 0 && (
               <div className="mt-3 p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-300/60 dark:border-amber-800/50 text-xs">
                 <div className="font-semibold text-amber-900 dark:text-amber-300 mb-1">
@@ -683,6 +671,125 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
           </div>
         )}
       </section>
+
+      {/* Mobile Sticky Floating Bottom Sheet Inspector (sits right above Bottom Tab Bar!) */}
+      {mobileSheetOpen && (
+        <div
+          role="dialog"
+          aria-label="假名快查卡片"
+          className="lg:hidden fixed inset-x-2.5 z-30 bottom-[calc(64px+env(safe-area-inset-bottom,0px))] max-w-lg mx-auto rounded-2xl border border-vermilion/35 bg-paper-card/98 dark:bg-sumi-darkCard/98 backdrop-blur-md shadow-[0_-6px_28px_rgba(31,36,33,0.16)] p-3.5"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => triggerSpeak(activeChar)}
+                className="w-12 h-12 rounded-xl bg-vermilion-soft dark:bg-vermilion-darkSoft text-vermilion flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+                aria-label="重播發音"
+              >
+                <span className="jp-text text-3xl font-bold leading-none">
+                  {activeChar}
+                </span>
+              </button>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-lg font-bold leading-none">
+                    {selectedPair.romaji}
+                  </span>
+                  <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-paper-muted dark:bg-sumi-darkMuted text-sumi-muted dark:text-sumi-darkSubtle">
+                    平 {selectedPair.hiragana} / 片 {selectedPair.katakana}
+                  </span>
+                </div>
+                <p className="text-xs text-sumi-muted dark:text-sumi-darkSubtle mt-1 line-clamp-2 leading-snug">
+                  {activeScript === 'hiragana'
+                    ? selectedPair.hiraganaMnemonic
+                    : selectedPair.katakanaMnemonic}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => triggerSpeak(activeChar)}
+                aria-label="播放發音"
+                className="min-h-[40px] min-w-[40px] rounded-xl bg-indigojp-soft dark:bg-indigojp-darkSoft text-indigojp dark:text-indigojp-dark flex items-center justify-center"
+              >
+                <Volume2 className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileSheetOpen(false)}
+                aria-label="收起卡片"
+                className="min-h-[40px] min-w-[40px] rounded-xl bg-paper-muted dark:bg-sumi-darkMuted text-sumi-muted flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {displayMode === 'both' && (
+            <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+              {(['hiragana', 'katakana'] as KanaScript[]).map((sc) => (
+                <button
+                  key={sc}
+                  type="button"
+                  onClick={() => setSelectedScript(sc)}
+                  className={`min-h-[34px] rounded-lg text-xs font-semibold border ${
+                    activeScript === sc
+                      ? 'border-vermilion bg-vermilion-soft text-vermilion dark:bg-vermilion-darkSoft'
+                      : 'border-paper-border dark:border-sumi-darkBorder text-sumi-muted'
+                  }`}
+                >
+                  {sc === 'hiragana'
+                    ? `平假名 ${selectedPair.hiragana}`
+                    : `片假名 ${selectedPair.katakana}`}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Compact travel word + action buttons */}
+          <div className="mt-2.5 pt-2.5 border-t border-paper-border dark:border-sumi-darkBorder flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => triggerSpeak(selectedPair.travelWord.word)}
+              className="text-left min-w-0 flex-1 text-xs truncate"
+            >
+              <span className="jp-text font-bold text-sumi dark:text-sumi-darkText">
+                {selectedPair.travelWord.word}
+              </span>{' '}
+              <span className="text-sumi-muted dark:text-sumi-darkSubtle">
+                ({selectedPair.travelWord.meaning})
+              </span>
+            </button>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => onToggleMastered(activeKey)}
+                className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1 ${
+                  isActiveMastered
+                    ? 'border-emerald-600/40 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    : 'border-paper-border dark:border-sumi-darkBorder'
+                }`}
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>{isActiveMastered ? '已掌握' : '掌握'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenPractice(selectedPair.id, activeScript)}
+                className="min-h-[42px] px-3.5 rounded-xl bg-vermilion hover:bg-vermilion-hover text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+              >
+                <PenTool className="w-3.5 h-3.5" />
+                <span>去練寫</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

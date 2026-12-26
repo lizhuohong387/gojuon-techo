@@ -8,8 +8,10 @@ import {
   getMnemonicFromPair,
 } from '../data/kanaData';
 import type {
+  HandwritingQuizItem,
   KanaPair,
   KanaScript,
+  MatchingPairItem,
   MistakeRecord,
   QuizConfig,
   QuizOption,
@@ -17,10 +19,26 @@ import type {
   QuizQuestionType,
 } from '../types';
 
-interface CandidateItem {
+export interface CandidateItem {
   pair: KanaPair;
   script: KanaScript;
   key: string;
+}
+
+const ACCEPTED_ROMAJI_MAP: Record<string, string[]> = {
+  shi: ['shi', 'si'],
+  chi: ['chi', 'ti'],
+  tsu: ['tsu', 'tu'],
+  fu: ['fu', 'hu'],
+  wo: ['wo', 'o'],
+  n: ['n', 'nn'],
+};
+
+export function getAcceptedRomajiList(pair: KanaPair): string[] {
+  if (ACCEPTED_ROMAJI_MAP[pair.id]) {
+    return ACCEPTED_ROMAJI_MAP[pair.id];
+  }
+  return [pair.romaji.split(' ')[0].toLowerCase()];
 }
 
 interface TravelContextTemplate {
@@ -146,16 +164,6 @@ const TRAVEL_CONTEXT_BANK: TravelContextTemplate[] = [
     explanation: '「ふくろ (fukuro)」意為膠袋。「ろ」底部冇圈，乾淨收尾。',
   },
   {
-    id: 'tc-omiyage',
-    promptMain: '買手信「おみやげ」開頭嘅「お」，下面邊個解釋最準確？',
-    promptSub: '手信（omiyage）',
-    targetPairId: 'o',
-    targetScript: 'hiragana',
-    correctOption: 'o（右上多一點）',
-    distractors: ['a（右上無點）', 'su（中間打細圈）', 'nu（右下打結）'],
-    explanation: '「おみやげ (omiyage)」係手信。「お」右上角有一點，不要和「あ」混淆。',
-  },
-  {
     id: 'tc-locker',
     promptMain: '車站儲物櫃「＿ッカー（rokkā）」，開頭似「口」字嘅片假名係？',
     promptSub: '儲物櫃（rokkā）',
@@ -164,16 +172,6 @@ const TRAVEL_CONTEXT_BANK: TravelContextTemplate[] = [
     correctOption: 'ロ',
     distractors: ['コ', 'ヨ', 'ユ'],
     explanation: '「ロッカー (rokkā)」係儲物櫃。「ロ」係完整封口嘅四方形。',
-  },
-  {
-    id: 'tc-tsugi',
-    promptMain: '搭地鐵聽到廣播「＿ぎは（tsugi wa）下一站係…」，開頭片假名「ツ」對應邊個平假名？',
-    promptSub: '下一個（tsugi）',
-    targetPairId: 'tsu',
-    targetScript: 'hiragana',
-    correctOption: 'つ',
-    distractors: ['し', 'う', 'く'],
-    explanation: '「つぎ (tsugi)」意為下一個。「つ」似一筆彎出嚟嘅海浪。',
   },
 ];
 
@@ -258,7 +256,6 @@ function pickDistractorPairs(
   const chosen: KanaPair[] = [];
   const usedIds = new Set<string>([target.pair.id]);
 
-  // First prioritize confusable partners of the same script to sharpen recognition
   const confusablePartners = shuffle(getConfusablePartnerChars(target.key, target.script));
   for (const p of confusablePartners) {
     if (chosen.length >= count) break;
@@ -268,7 +265,6 @@ function pickDistractorPairs(
     }
   }
 
-  // Next fill from pool, then full KANA_LIST
   const fallbackPool = shuffle([...allPool, ...KANA_LIST]);
   for (const p of fallbackPool) {
     if (chosen.length >= count) break;
@@ -300,7 +296,6 @@ export function generateQuizQuestions(
   const shuffledCandidates = shuffle(candidates);
   const allPairs = Array.from(new Set(candidates.map((c) => c.pair)));
 
-  // Filter travel context templates matching script filter where possible
   const matchingTravelTemplates = shuffle(
     TRAVEL_CONTEXT_BANK.filter((tpl) => {
       if (config.scriptFilter === 'mixed') return true;
@@ -351,7 +346,24 @@ export function generateQuizQuestions(
     const effectiveType: QuizQuestionType =
       qType === 'travel-context' ? 'kana-to-romaji' : qType;
 
-    if (effectiveType === 'kana-to-romaji') {
+    if (effectiveType === 'type-romaji') {
+      const accepted = getAcceptedRomajiList(candidate.pair);
+      questions.push({
+        id: `q-${i}-type-${candidate.key}`,
+        type: 'type-romaji',
+        promptTitle: '輸入羅馬拼音',
+        promptMain: targetChar,
+        promptSub: `${candidate.script === 'hiragana' ? '平假名' : '片假名'}・直接輸入拼音（打啱即自動過關）`,
+        audioText: targetChar,
+        targetChar,
+        targetKey: candidate.key,
+        targetHex,
+        targetRomaji: candidate.pair.romaji,
+        acceptedRomaji: accepted,
+        explanation: `${targetChar}（${candidate.pair.romaji}）：${mnemonic}`,
+        options: [],
+      });
+    } else if (effectiveType === 'kana-to-romaji') {
       const options: QuizOption[] = shuffle([
         {
           id: candidate.pair.id,
@@ -406,7 +418,6 @@ export function generateQuizQuestions(
         options,
       });
     } else {
-      // audio-to-kana
       const options: QuizOption[] = shuffle([
         {
           id: candidate.pair.id,
@@ -424,7 +435,7 @@ export function generateQuizQuestions(
         type: 'audio-to-kana',
         promptTitle: '聽音辨字',
         promptMain: '聆聽發音並選出正確假名',
-        promptSub: `目標類型：${candidate.script === 'hiragana' ? '平假名' : '片假名'}（按 Space 可重播）`,
+        promptSub: `目標類型：${candidate.script === 'hiragana' ? '平假名' : '片假名'}`,
         audioText: targetChar,
         targetChar,
         targetKey: candidate.key,
@@ -437,4 +448,92 @@ export function generateQuizQuestions(
   }
 
   return questions;
+}
+
+/**
+ * 產生「配對消消樂」回合（每回合 5 組不重複羅馬拼音的假名與讀音）
+ */
+export function generateMatchingRounds(
+  config: QuizConfig,
+  masteredSet: Set<string>,
+  mistakes: Record<string, MistakeRecord>
+): MatchingPairItem[][] {
+  let pool = buildCandidatePool(config, masteredSet, mistakes);
+  if (pool.length < 5) {
+    pool = KANA_LIST.map((pair) => ({
+      pair,
+      script: config.scriptFilter === 'katakana' ? 'katakana' : 'hiragana',
+      key: getKanaKey(
+        config.scriptFilter === 'katakana' ? 'katakana' : 'hiragana',
+        pair.id
+      ),
+    }));
+  }
+
+  const roundCount = config.questionCount === 5 ? 1 : config.questionCount === 10 ? 2 : 4;
+  const rounds: MatchingPairItem[][] = [];
+
+  for (let r = 0; r < roundCount; r++) {
+    const shuffled = shuffle(pool);
+    const chosen: MatchingPairItem[] = [];
+    const usedRomaji = new Set<string>();
+    for (const c of shuffled) {
+      if (chosen.length >= 5) break;
+      const cleanRomaji = c.pair.romaji.split(' ')[0];
+      if (usedRomaji.has(cleanRomaji)) continue;
+      usedRomaji.add(cleanRomaji);
+      chosen.push({
+        key: c.key,
+        char: getCharFromPair(c.pair, c.script),
+        romaji: c.pair.romaji,
+        script: c.script,
+        pairId: c.pair.id,
+      });
+    }
+    if (chosen.length >= 4) {
+      rounds.push(chosen);
+    }
+  }
+
+  return rounds;
+}
+
+/**
+ * 產生「手寫默寫挑戰」題目清單
+ */
+export function generateHandwritingQuiz(
+  config: QuizConfig,
+  masteredSet: Set<string>,
+  mistakes: Record<string, MistakeRecord>
+): HandwritingQuizItem[] {
+  let pool = buildCandidatePool(config, masteredSet, mistakes);
+  if (pool.length === 0) {
+    pool = KANA_LIST.slice(0, 10).map((pair) => ({
+      pair,
+      script: 'hiragana',
+      key: getKanaKey('hiragana', pair.id),
+    }));
+  }
+
+  const count = Math.min(config.questionCount, 10);
+  const shuffled = shuffle(pool);
+  const items: HandwritingQuizItem[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const c = shuffled[i % shuffled.length];
+    items.push({
+      id: `hw-${i}-${c.key}`,
+      key: c.key,
+      pairId: c.pair.id,
+      script: c.script,
+      char: getCharFromPair(c.pair, c.script),
+      hex: getHexFromPair(c.pair, c.script),
+      romaji: c.pair.romaji,
+      rowLabel: c.pair.rowLabel,
+      mnemonic: getMnemonicFromPair(c.pair, c.script),
+      travelWord: c.pair.travelWord,
+    });
+  }
+
+  return items;
 }

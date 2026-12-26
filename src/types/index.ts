@@ -2,7 +2,7 @@ export type KanaScript = 'hiragana' | 'katakana';
 export type ChartDisplayMode = 'hiragana' | 'katakana' | 'both';
 export type JpFontMode = 'serif' | 'sans';
 export type ThemeMode = 'light' | 'dark';
-export type AppTab = 'chart' | 'practice' | 'quiz' | 'travel' | 'progress';
+export type AppTab = 'today' | 'chart' | 'practice' | 'quiz' | 'travel';
 
 export type GojuonRowKey =
   | 'a'
@@ -97,13 +97,24 @@ export interface TravelPhrase {
 export type QuizQuestionType =
   | 'kana-to-romaji'
   | 'romaji-to-kana'
+  | 'type-romaji'
   | 'audio-to-kana'
   | 'travel-context';
 
+export type QuizMode = 'standard' | 'matching' | 'handwriting';
 export type QuizScopeMode = 'rows' | 'confusable' | 'mistakes-unmastered';
 export type QuizScriptFilter = 'hiragana' | 'katakana' | 'mixed';
 
+export type QuizQuickLaunchId =
+  | 'daily-warmup'
+  | 'confusable-drill'
+  | 'mistakes-rescue'
+  | 'type-romaji-sprint'
+  | 'matching-game'
+  | 'handwriting-recall';
+
 export interface QuizConfig {
+  mode: QuizMode;
   scopeMode: QuizScopeMode;
   selectedRows: GojuonRowKey[];
   scriptFilter: QuizScriptFilter;
@@ -129,8 +140,30 @@ export interface QuizQuestion {
   targetKey: string; // e.g., 'hiragana:a' or 'katakana:shi'
   targetHex: string;
   targetRomaji: string;
+  acceptedRomaji?: string[]; // for type-romaji mode
   explanation: string;
   options: QuizOption[];
+}
+
+export interface MatchingPairItem {
+  key: string; // `${script}:${pairId}`
+  char: string;
+  romaji: string;
+  script: KanaScript;
+  pairId: string;
+}
+
+export interface HandwritingQuizItem {
+  id: string;
+  key: string;
+  pairId: string;
+  script: KanaScript;
+  char: string;
+  hex: string;
+  romaji: string;
+  rowLabel: string;
+  mnemonic: string;
+  travelWord: TravelWordSample;
 }
 
 export interface MistakeRecord {
@@ -145,9 +178,17 @@ export interface QuizStats {
   sessionsCompleted: number;
 }
 
+export interface DailyActivity {
+  lastPracticeDate: string | null; // YYYY-MM-DD local date
+  streakDays: number;
+  todayActions: number;
+  lastPracticedKey?: string; // `${script}:${pairId}`
+}
+
 export interface AppSettings {
   theme: ThemeMode;
   jpFont: JpFontMode;
+  autoAdvanceQuiz: boolean;
 }
 
 export interface StoredAppData {
@@ -156,5 +197,6 @@ export interface StoredAppData {
   mastered: string[]; // array of `${script}:${pairId}`
   mistakes: Record<string, MistakeRecord>;
   quizStats: QuizStats;
+  daily: DailyActivity;
   settings: AppSettings;
 }

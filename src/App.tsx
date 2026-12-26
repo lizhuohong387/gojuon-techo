@@ -2,11 +2,11 @@ import React, { useState } from 'react';
 import { GojuonChart } from './components/Chart/GojuonChart';
 import { AppShell } from './components/Layout/AppShell';
 import { HandwritingStudio } from './components/Practice/HandwritingStudio';
-import { ProgressView } from './components/Progress/ProgressView';
 import { QuizView } from './components/Quiz/QuizView';
+import { TodayView } from './components/Today/TodayView';
 import { TravelCards } from './components/Travel/TravelCards';
 import { useAppState } from './hooks/useAppState';
-import type { AppTab, KanaScript, QuizScopeMode } from './types';
+import type { AppTab, KanaScript, QuizQuickLaunchId } from './types';
 
 export const App: React.FC = () => {
   const {
@@ -15,33 +15,37 @@ export const App: React.FC = () => {
     masteredCounts,
     speechStatus,
     toggleMastered,
+    setMastered,
+    markPracticed,
     recordQuizAnswer,
     recordQuizSessionComplete,
     removeMistake,
     toggleTheme,
     toggleJpFont,
+    toggleAutoAdvanceQuiz,
     importJsonString,
     resetAllProgress,
   } = useAppState();
 
-  const [activeTab, setActiveTab] = useState<AppTab>('chart');
+  const [activeTab, setActiveTab] = useState<AppTab>('today');
   const [practicePairId, setPracticePairId] = useState<string>('a');
   const [practiceScript, setPracticeScript] = useState<KanaScript>('hiragana');
-  const [quizInitialScope, setQuizInitialScope] = useState<QuizScopeMode | undefined>(
-    undefined
-  );
+  const [quickLaunchReq, setQuickLaunchReq] = useState<{
+    id: QuizQuickLaunchId;
+    nonce: number;
+  } | null>(null);
 
   const handleOpenPractice = (pairId: string, script: KanaScript) => {
     setPracticePairId(pairId);
     setPracticeScript(script);
     setActiveTab('practice');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
   };
 
-  const handleStartMistakeQuiz = () => {
-    setQuizInitialScope('mistakes-unmastered');
+  const handleQuickLaunchQuiz = (presetId: QuizQuickLaunchId) => {
+    setQuickLaunchReq({ id: presetId, nonce: Date.now() });
     setActiveTab('quiz');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
   };
 
   return (
@@ -49,7 +53,7 @@ export const App: React.FC = () => {
       activeTab={activeTab}
       onSelectTab={(tab) => {
         setActiveTab(tab);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo(0, 0);
       }}
       theme={data.settings.theme}
       onToggleTheme={toggleTheme}
@@ -57,7 +61,25 @@ export const App: React.FC = () => {
       onToggleJpFont={toggleJpFont}
       masteredTotal={masteredCounts.total}
       mistakeCount={Object.keys(data.mistakes).length}
+      streakDays={data.daily.streakDays}
     >
+      {activeTab === 'today' && (
+        <TodayView
+          data={data}
+          masteredSet={masteredSet}
+          masteredCounts={masteredCounts}
+          onOpenPractice={handleOpenPractice}
+          onQuickLaunchQuiz={handleQuickLaunchQuiz}
+          onOpenTravel={() => {
+            setActiveTab('travel');
+            window.scrollTo(0, 0);
+          }}
+          onRemoveMistake={removeMistake}
+          onImportJson={importJsonString}
+          onResetAll={resetAllProgress}
+        />
+      )}
+
       {activeTab === 'chart' && (
         <GojuonChart
           masteredSet={masteredSet}
@@ -77,6 +99,8 @@ export const App: React.FC = () => {
           }}
           masteredSet={masteredSet}
           onToggleMastered={toggleMastered}
+          onSetMastered={setMastered}
+          onMarkPracticed={markPracticed}
           theme={data.settings.theme}
         />
       )}
@@ -86,26 +110,18 @@ export const App: React.FC = () => {
           masteredSet={masteredSet}
           mistakes={data.mistakes}
           speechStatus={speechStatus}
-          initialScopeMode={quizInitialScope}
+          autoAdvanceQuiz={data.settings.autoAdvanceQuiz}
+          onToggleAutoAdvance={toggleAutoAdvanceQuiz}
+          quickLaunchRequest={quickLaunchReq}
+          onConsumeQuickLaunch={() => setQuickLaunchReq(null)}
           onRecordAnswer={recordQuizAnswer}
           onCompleteSession={recordQuizSessionComplete}
           onOpenPractice={handleOpenPractice}
+          theme={data.settings.theme}
         />
       )}
 
       {activeTab === 'travel' && <TravelCards speechStatus={speechStatus} />}
-
-      {activeTab === 'progress' && (
-        <ProgressView
-          data={data}
-          masteredCounts={masteredCounts}
-          onOpenPractice={handleOpenPractice}
-          onStartMistakeQuiz={handleStartMistakeQuiz}
-          onRemoveMistake={removeMistake}
-          onImportJson={importJsonString}
-          onResetAll={resetAllProgress}
-        />
-      )}
     </AppShell>
   );
 };

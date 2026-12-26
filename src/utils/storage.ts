@@ -1,8 +1,63 @@
-import type { StoredAppData } from '../types';
+import type { DailyActivity, StoredAppData } from '../types';
 
 const STORAGE_KEY = 'gojuon-notebook:data:v1';
 const LEGACY_STORAGE_KEY = 'gojuon_techo_data_v1';
-export const DATA_VERSION = 1;
+export const DATA_VERSION = 2;
+
+export function getLocalDateKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function bumpDailyActivity(
+  prev: DailyActivity,
+  practicedKey?: string
+): DailyActivity {
+  const today = getLocalDateKey();
+  const yesterdayDate = new Date();
+  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+  const yesterday = getLocalDateKey(yesterdayDate);
+
+  let streakDays = prev.streakDays;
+  let todayActions = prev.todayActions;
+
+  if (prev.lastPracticeDate === today) {
+    todayActions = prev.todayActions + 1;
+    if (streakDays < 1) streakDays = 1;
+  } else if (prev.lastPracticeDate === yesterday) {
+    streakDays = prev.streakDays + 1;
+    todayActions = 1;
+  } else {
+    streakDays = 1;
+    todayActions = 1;
+  }
+
+  return {
+    lastPracticeDate: today,
+    streakDays,
+    todayActions,
+    lastPracticedKey: practicedKey ?? prev.lastPracticedKey,
+  };
+}
+
+export function normalizeDailyForToday(daily: DailyActivity): DailyActivity {
+  const today = getLocalDateKey();
+  if (!daily.lastPracticeDate) return daily;
+
+  const yesterdayDate = new Date();
+  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+  const yesterday = getLocalDateKey(yesterdayDate);
+
+  if (daily.lastPracticeDate === today) {
+    return daily;
+  }
+  if (daily.lastPracticeDate === yesterday) {
+    return { ...daily, todayActions: 0 };
+  }
+  return { ...daily, streakDays: 0, todayActions: 0 };
+}
 
 export function createDefaultData(): StoredAppData {
   return {
@@ -15,9 +70,15 @@ export function createDefaultData(): StoredAppData {
       totalCorrect: 0,
       sessionsCompleted: 0,
     },
+    daily: {
+      lastPracticeDate: null,
+      streakDays: 0,
+      todayActions: 0,
+    },
     settings: {
       theme: 'light',
       jpFont: 'serif',
+      autoAdvanceQuiz: true,
     },
   };
 }
@@ -29,7 +90,11 @@ export function loadStoredData(): StoredAppData {
       window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return createDefaultData();
     const parsed = JSON.parse(raw);
-    return sanitizeImportedData(parsed);
+    const sanitized = sanitizeImportedData(parsed);
+    return {
+      ...sanitized,
+      daily: normalizeDailyForToday(sanitized.daily),
+    };
   } catch {
     return createDefaultData();
   }
@@ -96,12 +161,30 @@ export function sanitizeImportedData(input: unknown): StoredAppData {
       ? Math.floor(qs.sessionsCompleted)
       : 0;
 
+  const dl =
+    obj.daily && typeof obj.daily === 'object'
+      ? (obj.daily as Record<string, unknown>)
+      : {};
+  const lastPracticeDate =
+    typeof dl.lastPracticeDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dl.lastPracticeDate)
+      ? dl.lastPracticeDate
+      : null;
+  const streakDays =
+    typeof dl.streakDays === 'number' && dl.streakDays >= 0 ? Math.floor(dl.streakDays) : 0;
+  const todayActions =
+    typeof dl.todayActions === 'number' && dl.todayActions >= 0 ? Math.floor(dl.todayActions) : 0;
+  const lastPracticedKey =
+    typeof dl.lastPracticedKey === 'string' && /^(hiragana|katakana):[a-z]+$/.test(dl.lastPracticedKey)
+      ? dl.lastPracticedKey
+      : undefined;
+
   const st =
     obj.settings && typeof obj.settings === 'object'
       ? (obj.settings as Record<string, unknown>)
       : {};
   const theme = st.theme === 'dark' ? 'dark' : 'light';
   const jpFont = st.jpFont === 'sans' ? 'sans' : 'serif';
+  const autoAdvanceQuiz = typeof st.autoAdvanceQuiz === 'boolean' ? st.autoAdvanceQuiz : true;
 
   return {
     version: DATA_VERSION,
@@ -113,9 +196,16 @@ export function sanitizeImportedData(input: unknown): StoredAppData {
       totalCorrect,
       sessionsCompleted,
     },
+    daily: {
+      lastPracticeDate,
+      streakDays,
+      todayActions,
+      lastPracticedKey,
+    },
     settings: {
       theme,
       jpFont,
+      autoAdvanceQuiz,
     },
   };
 }

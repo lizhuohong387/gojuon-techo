@@ -93,7 +93,11 @@ export interface SpeakResult {
   reason?: 'unsupported' | 'no-japanese-voice';
 }
 
-export function speakJapanese(text: string, rate = 1.0): SpeakResult {
+export function speakJapanese(
+  text: string,
+  rate = 1.0,
+  onEnd?: () => void
+): SpeakResult {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     return { ok: false, reason: 'unsupported' };
   }
@@ -124,6 +128,10 @@ export function speakJapanese(text: string, rate = 1.0): SpeakResult {
     utterance.pitch = 1.0;
     if (cachedJaVoice) {
       utterance.voice = cachedJaVoice;
+    }
+    if (onEnd) {
+      utterance.onend = () => onEnd();
+      utterance.onerror = () => onEnd();
     }
     window.speechSynthesis.speak(utterance);
     return { ok: true };

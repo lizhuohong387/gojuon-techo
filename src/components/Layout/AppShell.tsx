@@ -1,7 +1,7 @@
 import React from 'react';
 import {
-  BarChart3,
   BookOpenCheck,
+  Compass,
   Grid3X3,
   Moon,
   PenTool,
@@ -20,6 +20,7 @@ interface AppShellProps {
   onToggleJpFont: () => void;
   masteredTotal: number;
   mistakeCount: number;
+  streakDays: number;
   children: React.ReactNode;
 }
 
@@ -29,11 +30,11 @@ const NAV_ITEMS: {
   shortLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
+  { id: 'today', label: '今日手帖', shortLabel: '今日', icon: Compass },
   { id: 'chart', label: '五十音總表', shortLabel: '總表', icon: Grid3X3 },
   { id: 'practice', label: '筆順手寫', shortLabel: '手寫', icon: PenTool },
   { id: 'quiz', label: '綜合小測驗', shortLabel: '測驗', icon: BookOpenCheck },
   { id: 'travel', label: '旅遊短句卡', shortLabel: '旅遊', icon: Plane },
-  { id: 'progress', label: '進度與備份', shortLabel: '進度', icon: BarChart3 },
 ];
 
 export const AppShell: React.FC<AppShellProps> = ({
@@ -45,6 +46,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   onToggleJpFont,
   masteredTotal,
   mistakeCount,
+  streakDays,
   children,
 }) => {
   const masteryPct = Math.round((masteredTotal / 92) * 100);
@@ -63,7 +65,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 五十音手帖
               </h1>
               <p className="text-xs text-sumi-muted dark:text-sumi-darkSubtle mt-0.5">
-                日系文具假名練習簿
+                {streakDays > 0 ? `連續練習 ${streakDays} 日` : '日系文具假名練習簿'}
               </p>
             </div>
           </div>
@@ -106,7 +108,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   <Icon className="w-4 h-4 shrink-0" />
                   <span>{item.label}</span>
                 </span>
-                {item.id === 'progress' && mistakeCount > 0 && (
+                {item.id === 'today' && mistakeCount > 0 && (
                   <span
                     className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
                       active
@@ -159,7 +161,11 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Mobile Compact Sticky Top Header */}
       <header className="lg:hidden sticky top-0 z-30 border-b border-paper-border dark:border-sumi-darkBorder bg-paper-card/92 dark:bg-sumi-darkCard/92 backdrop-blur-md">
         <div className="px-3.5 h-14 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => onSelectTab('today')}
+            className="flex items-center gap-2.5 min-w-0 text-left"
+          >
             <div className="w-8 h-8 rounded-lg bg-vermilion text-paper flex items-center justify-center shrink-0">
               <span className="jp-text text-lg font-bold leading-none">あ</span>
             </div>
@@ -169,9 +175,10 @@ export const AppShell: React.FC<AppShellProps> = ({
               </h1>
               <p className="text-[11px] text-sumi-muted dark:text-sumi-darkSubtle mt-0.5">
                 已掌握 {masteredTotal}/92
+                {streakDays > 0 ? ` · 連續 ${streakDays} 日` : ''}
               </p>
             </div>
-          </div>
+          </button>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <button
@@ -200,7 +207,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       </header>
 
       {/* Main Content Container */}
-      <main className="flex-1 min-w-0 w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 lg:pt-7 pb-28 lg:pb-10">
+      <main className="flex-1 min-w-0 w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-3.5 lg:pt-7 pb-28 lg:pb-10">
         {children}
       </main>
 
@@ -226,7 +233,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               >
                 <Icon className={`w-5 h-5 ${active ? 'stroke-[2.3]' : 'stroke-[1.8]'}`} />
                 <span className="text-[11px] leading-none">{item.shortLabel}</span>
-                {item.id === 'progress' && mistakeCount > 0 && (
+                {item.id === 'today' && mistakeCount > 0 && (
                   <span className="absolute top-1.5 right-3 w-2 h-2 rounded-full bg-vermilion" />
                 )}
               </button>
