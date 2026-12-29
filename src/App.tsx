@@ -14,6 +14,7 @@ export const App: React.FC = () => {
     masteredSet,
     masteredCounts,
     speechStatus,
+    addKanaProgress,
     toggleMastered,
     setMastered,
     markPracticed,
@@ -66,6 +67,7 @@ export const App: React.FC = () => {
       {activeTab === 'today' && (
         <TodayView
           data={data}
+          kanaProgress={data.kanaProgress}
           masteredSet={masteredSet}
           masteredCounts={masteredCounts}
           onOpenPractice={handleOpenPractice}
@@ -82,6 +84,7 @@ export const App: React.FC = () => {
 
       {activeTab === 'chart' && (
         <GojuonChart
+          kanaProgress={data.kanaProgress}
           masteredSet={masteredSet}
           speechStatus={speechStatus}
           onToggleMastered={toggleMastered}
@@ -97,7 +100,9 @@ export const App: React.FC = () => {
             setPracticePairId(pairId);
             setPracticeScript(script);
           }}
+          kanaProgress={data.kanaProgress}
           masteredSet={masteredSet}
+          onAddKanaProgress={addKanaProgress}
           onToggleMastered={toggleMastered}
           onSetMastered={setMastered}
           onMarkPracticed={markPracticed}

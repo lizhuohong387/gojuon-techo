@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronUp,
@@ -36,13 +37,55 @@ import { SpeechAvailability, speakJapanese } from '../../utils/speech';
 
 interface GojuonChartProps {
   masteredSet: Set<string>;
+  kanaProgress: Record<string, number>;
   speechStatus: SpeechAvailability;
   onToggleMastered: (key: string) => void;
   onOpenPractice: (pairId: string, script: KanaScript) => void;
 }
 
+function resolveProgress(
+  kanaProgress: Record<string, number>,
+  masteredSet: Set<string>,
+  key: string
+): number {
+  const raw = kanaProgress?.[key];
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Math.max(0, Math.min(100, Math.round(raw)));
+  }
+  return masteredSet.has(key) ? 100 : 0;
+}
+
+const TileProgressBar: React.FC<{
+  progress: number;
+  label: string;
+}> = ({ progress, label }) => {
+  const visualWidth =
+    progress <= 0 ? 0 : progress >= 100 ? 100 : Math.max(14, progress);
+  const fillClass =
+    progress >= 100 ? 'bg-vermilion' : 'bg-amber-400 dark:bg-amber-400';
+
+  return (
+    <div
+      className="h-1.5 w-full rounded-full bg-paper-border/80 dark:bg-sumi-darkBorder ring-1 ring-inset ring-black/[0.04] dark:ring-white/[0.06] overflow-hidden"
+      role="progressbar"
+      aria-valuenow={progress}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label={label}
+    >
+      {visualWidth > 0 && (
+        <div
+          className={`h-full min-w-[6px] rounded-full transition-all duration-300 ${fillClass}`}
+          style={{ width: `${visualWidth}%` }}
+        />
+      )}
+    </div>
+  );
+};
+
 export const GojuonChart: React.FC<GojuonChartProps> = ({
   masteredSet,
+  kanaProgress,
   speechStatus,
   onToggleMastered,
   onOpenPractice,
@@ -79,23 +122,79 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
 
   const handleSelectCell = (pair: KanaPair) => {
     const script: KanaScript =
-      displayMode === 'katakana' ? 'katakana' : 'hiragana';
+      displayMode === 'both' ? selectedScript : displayMode;
     setSelectedPair(pair);
     setSelectedScript(script);
     setMobileSheetOpen(true);
     triggerSpeak(script === 'hiragana' ? pair.hiragana : pair.katakana);
   };
 
+  const targetScript: KanaScript =
+    displayMode === 'katakana' ? 'katakana' : 'hiragana';
+
+  const nextLearnTarget = useMemo(() => {
+    let firstIncomplete: { pair: KanaPair; progress: number } | null = null;
+    let lowest: { pair: KanaPair; progress: number } = {
+      pair: KANA_LIST[0],
+      progress: resolveProgress(
+        kanaProgress,
+        masteredSet,
+        getKanaKey(targetScript, KANA_LIST[0].id)
+      ),
+    };
+
+    for (const pair of KANA_LIST) {
+      const key = getKanaKey(targetScript, pair.id);
+      const prog = resolveProgress(kanaProgress, masteredSet, key);
+      if (prog < 100 && !firstIncomplete) {
+        firstIncomplete = { pair, progress: prog };
+      }
+      if (prog < lowest.progress) {
+        lowest = { pair, progress: prog };
+      }
+    }
+
+    if (firstIncomplete) {
+      return {
+        pair: firstIncomplete.pair,
+        progress: firstIncomplete.progress,
+        allMastered: false,
+      };
+    }
+
+    return {
+      pair: lowest.pair,
+      progress: lowest.progress,
+      allMastered: true,
+    };
+  }, [kanaProgress, masteredSet, targetScript]);
+
+  const nextLearnChar =
+    targetScript === 'hiragana'
+      ? nextLearnTarget.pair.hiragana
+      : nextLearnTarget.pair.katakana;
+
   const activeScript: KanaScript =
     displayMode === 'both' ? selectedScript : displayMode;
   const activeChar =
     activeScript === 'hiragana' ? selectedPair.hiragana : selectedPair.katakana;
   const activeKey = getKanaKey(activeScript, selectedPair.id);
-  const isActiveMastered = masteredSet.has(activeKey);
+  const activeProgress = resolveProgress(kanaProgress, masteredSet, activeKey);
+  const selectedHiraProgress = resolveProgress(
+    kanaProgress,
+    masteredSet,
+    getKanaKey('hiragana', selectedPair.id)
+  );
+  const selectedKataProgress = resolveProgress(
+    kanaProgress,
+    masteredSet,
+    getKanaKey('katakana', selectedPair.id)
+  );
+  const isActiveMastered = activeProgress >= 100 || masteredSet.has(activeKey);
   const activeConfusableGroups = getConfusableGroupsForKey(activeKey);
 
   return (
-    <div className={`space-y-4 sm:space-y-5 ${mobileSheetOpen ? 'pb-48 lg:pb-0' : ''}`}>
+    <div className={`space-y-4 sm:space-y-5 ${mobileSheetOpen ? 'pb-56 lg:pb-0' : ''}`}>
       {/* Page Header & Controls */}
       <section className="bg-paper-card dark:bg-sumi-darkCard border border-paper-border dark:border-sumi-darkBorder rounded-2xl p-4 sm:p-5 shadow-stationery">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -151,6 +250,32 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
           ))}
         </div>
 
+        {/* Prominent top 「馬上來學」 tactile CTA */}
+        <button
+          type="button"
+          onClick={() => onOpenPractice(nextLearnTarget.pair.id, targetScript)}
+          className="mt-3.5 w-full min-h-[48px] px-4 py-2.5 rounded-2xl bg-vermilion hover:bg-vermilion-hover border border-vermilion-hover border-b-[3px] border-b-[#8F2F1C] dark:border-b-[#7A2515] text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm active:translate-y-[1px] transition-all"
+        >
+          <PenTool className="w-4 h-4 shrink-0" />
+          <span className="truncate">
+            {nextLearnTarget.allMastered ? (
+              <>
+                重溫練習「<span className="jp-text">{nextLearnChar}</span>」({nextLearnTarget.pair.romaji})
+              </>
+            ) : (
+              <>
+                馬上來學・繼續練習「<span className="jp-text">{nextLearnChar}</span>」({nextLearnTarget.pair.romaji})
+              </>
+            )}
+          </span>
+          {!nextLearnTarget.allMastered && nextLearnTarget.progress > 0 && (
+            <span className="shrink-0 text-xs px-2 py-0.5 rounded-full bg-white/20 font-semibold">
+              {nextLearnTarget.progress}%
+            </span>
+          )}
+          <ArrowRight className="w-4 h-4 shrink-0 opacity-90" />
+        </button>
+
         {(speechNotice || speechStatus === 'unavailable') && (
           <div className="mt-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -165,8 +290,31 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
       {/* Main Content Grid: Chart + Desktop Sticky Inspector */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <section className="lg:col-span-8 bg-paper-card dark:bg-sumi-darkCard border border-paper-border dark:border-sumi-darkBorder rounded-2xl p-3 sm:p-5 shadow-stationery">
+          {/* Compact Proficiency Legend */}
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-[11px] text-sumi-muted dark:text-sumi-darkSubtle">
+            <div className="flex items-center gap-3">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3.5 h-1.5 rounded-full bg-paper-border/80 dark:bg-sumi-darkBorder inline-block" />
+                未開始
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3.5 h-1.5 rounded-full bg-amber-400 inline-block" />
+                練習中
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3.5 h-1.5 rounded-full bg-vermilion inline-block" />
+                已掌握
+              </span>
+            </div>
+            {displayMode === 'both' && (
+              <span className="text-[11px] font-medium text-indigojp dark:text-indigojp-dark">
+                底條：左平假名・右片假名
+              </span>
+            )}
+          </div>
+
           {/* Column headers (直向為列) */}
-          <div className="grid grid-cols-[2.75rem_repeat(5,minmax(0,1fr))] sm:grid-cols-[3.5rem_repeat(5,minmax(0,1fr))] gap-1.5 sm:gap-2 mb-2 text-center">
+          <div className="grid grid-cols-[2.5rem_repeat(5,minmax(0,1fr))] sm:grid-cols-[3.5rem_repeat(5,minmax(0,1fr))] gap-1.5 sm:gap-2 mb-2 text-center">
             <div className="text-[11px] font-medium text-sumi-muted dark:text-sumi-darkSubtle flex items-center justify-center">
               行＼列
             </div>
@@ -188,9 +336,9 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
             {gridRows.map((row) => (
               <div
                 key={row.key}
-                className="grid grid-cols-[2.75rem_repeat(5,minmax(0,1fr))] sm:grid-cols-[3.5rem_repeat(5,minmax(0,1fr))] gap-1.5 sm:gap-2 items-stretch"
+                className="grid grid-cols-[2.5rem_repeat(5,minmax(0,1fr))] sm:grid-cols-[3.5rem_repeat(5,minmax(0,1fr))] gap-1.5 sm:gap-2 items-stretch"
               >
-                <div className="flex items-center justify-center rounded-lg bg-paper-muted/50 dark:bg-sumi-darkMuted/50 text-xs font-semibold text-sumi-muted dark:text-sumi-darkSubtle">
+                <div className="flex items-center justify-center rounded-xl bg-paper-muted/50 dark:bg-sumi-darkMuted/50 text-xs font-semibold text-sumi-muted dark:text-sumi-darkSubtle">
                   <span className="jp-text">{row.label}</span>
                 </div>
 
@@ -200,23 +348,32 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
                       <div
                         key={`${row.key}-empty-${colIdx}`}
                         aria-hidden="true"
-                        className="min-h-[58px] sm:min-h-[68px] rounded-xl bg-paper-muted/25 dark:bg-sumi-darkMuted/20 border border-dashed border-paper-border/50 dark:border-sumi-darkBorder/40"
+                        className="min-h-[68px] sm:min-h-[78px] rounded-2xl bg-paper-muted/25 dark:bg-sumi-darkMuted/20 border border-dashed border-paper-border/50 dark:border-sumi-darkBorder/40"
                       />
                     );
                   }
 
                   const hiraKey = getKanaKey('hiragana', pair.id);
                   const kataKey = getKanaKey('katakana', pair.id);
+                  const hiraProgress = resolveProgress(
+                    kanaProgress,
+                    masteredSet,
+                    hiraKey
+                  );
+                  const kataProgress = resolveProgress(
+                    kanaProgress,
+                    masteredSet,
+                    kataKey
+                  );
+                  const singleProgress =
+                    displayMode === 'katakana' ? kataProgress : hiraProgress;
+
                   const isMastered =
                     displayMode === 'hiragana'
-                      ? masteredSet.has(hiraKey)
+                      ? hiraProgress >= 100
                       : displayMode === 'katakana'
-                      ? masteredSet.has(kataKey)
-                      : masteredSet.has(hiraKey) && masteredSet.has(kataKey);
-                  const partialMastered =
-                    displayMode === 'both' &&
-                    !isMastered &&
-                    (masteredSet.has(hiraKey) || masteredSet.has(kataKey));
+                      ? kataProgress >= 100
+                      : hiraProgress >= 100 && kataProgress >= 100;
 
                   const isConfusable =
                     displayMode === 'hiragana'
@@ -233,54 +390,76 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
                       key={pair.id}
                       type="button"
                       onClick={() => handleSelectCell(pair)}
-                      className={`group relative min-h-[58px] sm:min-h-[68px] p-1.5 sm:p-2 rounded-xl border text-center flex flex-col items-center justify-center transition-all active:scale-[0.97] ${
+                      className={`group relative min-h-[68px] sm:min-h-[78px] px-1.5 sm:px-2.5 pt-2 pb-1.5 sm:pt-2.5 sm:pb-2 rounded-2xl border border-b-[3px] text-center flex flex-col items-center justify-between transition-all active:translate-y-[1px] ${
                         isSelected
-                          ? 'border-vermilion bg-vermilion-soft/70 dark:bg-vermilion-darkSoft ring-2 ring-vermilion/25'
+                          ? 'border-vermilion border-b-vermilion-hover bg-vermilion-soft/75 dark:bg-vermilion-darkSoft ring-2 ring-vermilion/20'
                           : highlightConfusable && isConfusable
-                          ? 'border-amber-500 bg-amber-50/90 dark:bg-amber-950/35 ring-1 ring-amber-400/50'
+                          ? 'border-amber-500 border-b-amber-600 dark:border-b-amber-700 bg-amber-50/90 dark:bg-amber-950/35 ring-1 ring-amber-400/50'
                           : highlightConfusable
-                          ? 'border-paper-border/60 dark:border-sumi-darkBorder/60 bg-paper/50 dark:bg-sumi-darkBg/40 opacity-55'
-                          : 'border-paper-border dark:border-sumi-darkBorder bg-paper/70 dark:bg-sumi-darkBg/60 hover:border-indigojp/50 hover:bg-paper-card dark:hover:bg-sumi-darkMuted'
+                          ? 'border-paper-border/60 border-b-paper-border/80 dark:border-sumi-darkBorder/60 dark:border-b-sumi-darkBorder/80 bg-paper/50 dark:bg-sumi-darkBg/40 opacity-50'
+                          : isMastered
+                          ? 'border-vermilion/30 border-b-vermilion/55 dark:border-vermilion/40 dark:border-b-vermilion/65 bg-vermilion-soft/20 dark:bg-vermilion-darkSoft/30 hover:border-vermilion/60'
+                          : 'border-paper-border border-b-[#CFC6B8] dark:border-sumi-darkBorder dark:border-b-[#0D0F0E] bg-paper/80 dark:bg-sumi-darkBg/70 hover:border-indigojp/50 hover:border-b-indigojp/65 hover:bg-paper-card dark:hover:bg-sumi-darkMuted/80'
                       }`}
                     >
                       {isMastered && (
                         <span
-                          title="已掌握"
-                          className="absolute top-1 right-1 w-4 h-4 rounded-full bg-vermilion/15 text-vermilion flex items-center justify-center"
+                          title="已完全掌握"
+                          className="absolute top-1 right-1 w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-vermilion/15 text-vermilion flex items-center justify-center"
                         >
                           <Check className="w-2.5 h-2.5 stroke-[3]" />
                         </span>
                       )}
-                      {partialMastered && (
-                        <span
-                          title="已掌握其中一種字體"
-                          className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-vermilion/60"
-                        />
-                      )}
                       {highlightConfusable && isConfusable && (
-                        <span className="absolute top-1 left-1 w-2 h-2 rounded-full bg-amber-500" />
+                        <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-amber-500" />
                       )}
+
+                      <div className="flex flex-col items-center justify-center flex-1 w-full min-w-0">
+                        {displayMode === 'both' ? (
+                          <div className="flex items-baseline justify-center gap-0.5 sm:gap-1 leading-none">
+                            <span className="jp-text text-[17px] sm:text-xl font-bold">
+                              {pair.hiragana}
+                            </span>
+                            <span className="jp-text text-xs sm:text-base text-indigojp dark:text-indigojp-dark font-semibold">
+                              {pair.katakana}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="jp-text text-[22px] sm:text-[26px] font-bold leading-none">
+                            {displayMode === 'hiragana'
+                              ? pair.hiragana
+                              : pair.katakana}
+                          </span>
+                        )}
+
+                        <span className="text-[10px] sm:text-xs font-medium text-sumi-muted dark:text-sumi-darkSubtle mt-1 leading-none truncate max-w-full">
+                          {pair.romaji}
+                        </span>
+                      </div>
 
                       {displayMode === 'both' ? (
-                        <div className="flex items-baseline gap-1 leading-none">
-                          <span className="jp-text text-lg sm:text-xl font-bold">
-                            {pair.hiragana}
-                          </span>
-                          <span className="jp-text text-sm sm:text-base text-indigojp dark:text-indigojp-dark font-medium">
-                            {pair.katakana}
-                          </span>
+                        <div className="w-full mt-1.5 grid grid-cols-2 gap-1">
+                          <TileProgressBar
+                            progress={hiraProgress}
+                            label={`${pair.hiragana} 平假名熟練度 ${hiraProgress}%`}
+                          />
+                          <TileProgressBar
+                            progress={kataProgress}
+                            label={`${pair.katakana} 片假名熟練度 ${kataProgress}%`}
+                          />
                         </div>
                       ) : (
-                        <span className="jp-text text-2xl sm:text-[26px] font-bold leading-none">
-                          {displayMode === 'hiragana'
-                            ? pair.hiragana
-                            : pair.katakana}
-                        </span>
+                        <div className="w-full mt-1.5">
+                          <TileProgressBar
+                            progress={singleProgress}
+                            label={`${
+                              displayMode === 'hiragana'
+                                ? pair.hiragana
+                                : pair.katakana
+                            } 熟練度 ${singleProgress}%`}
+                          />
+                        </div>
                       )}
-
-                      <span className="text-[11px] sm:text-xs text-sumi-muted dark:text-sumi-darkSubtle mt-1 leading-none">
-                        {pair.romaji}
-                      </span>
                     </button>
                   );
                 })}
@@ -331,19 +510,58 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
                     key={sc}
                     type="button"
                     onClick={() => setSelectedScript(sc)}
-                    className={`min-h-[40px] rounded-xl text-xs font-semibold border transition-colors ${
+                    className={`min-h-[40px] px-2 rounded-xl text-xs font-semibold border transition-colors ${
                       activeScript === sc
                         ? 'border-vermilion bg-vermilion-soft text-vermilion dark:bg-vermilion-darkSoft'
                         : 'border-paper-border dark:border-sumi-darkBorder text-sumi-muted dark:text-sumi-darkSubtle'
                     }`}
                   >
                     {sc === 'hiragana'
-                      ? `平假名 ${selectedPair.hiragana}`
-                      : `片假名 ${selectedPair.katakana}`}
+                      ? `平假名 ${selectedPair.hiragana} · ${selectedHiraProgress}%`
+                      : `片假名 ${selectedPair.katakana} · ${selectedKataProgress}%`}
                   </button>
                 ))}
               </div>
             )}
+
+            {/* Exact Proficiency Bar (Desktop Inspector) */}
+            <div className="mt-3.5 p-3 rounded-xl bg-paper-muted/60 dark:bg-sumi-darkMuted/60 border border-paper-border/70 dark:border-sumi-darkBorder">
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span
+                  className={`font-semibold ${
+                    activeProgress >= 100
+                      ? 'text-vermilion'
+                      : 'text-sumi dark:text-sumi-darkText'
+                  }`}
+                >
+                  {activeProgress >= 100
+                    ? '已完全掌握 100%'
+                    : `熟練度 ${activeProgress}%`}
+                </span>
+                <span className="text-[11px] text-sumi-muted dark:text-sumi-darkSubtle">
+                  {activeScript === 'hiragana' ? '平假名' : '片假名'}
+                </span>
+              </div>
+              <div
+                className="h-2 w-full rounded-full bg-paper-border/80 dark:bg-sumi-darkBorder overflow-hidden"
+                role="progressbar"
+                aria-valuenow={activeProgress}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label={`${activeChar} 熟練度 ${activeProgress}%`}
+              >
+                {activeProgress > 0 && (
+                  <div
+                    className={`h-full min-w-[6px] rounded-full transition-all duration-300 ${
+                      activeProgress >= 100
+                        ? 'bg-vermilion'
+                        : 'bg-amber-400 dark:bg-amber-400'
+                    }`}
+                    style={{ width: `${activeProgress}%` }}
+                  />
+                )}
+              </div>
+            </div>
 
             <div className="mt-4 p-3 rounded-xl bg-paper-muted/70 dark:bg-sumi-darkMuted/70 text-sm leading-relaxed">
               <div className="text-[11px] font-semibold text-indigojp dark:text-indigojp-dark mb-1 flex items-center gap-1">
@@ -735,19 +953,58 @@ export const GojuonChart: React.FC<GojuonChartProps> = ({
                   key={sc}
                   type="button"
                   onClick={() => setSelectedScript(sc)}
-                  className={`min-h-[34px] rounded-lg text-xs font-semibold border ${
+                  className={`min-h-[34px] px-2 rounded-lg text-xs font-semibold border ${
                     activeScript === sc
                       ? 'border-vermilion bg-vermilion-soft text-vermilion dark:bg-vermilion-darkSoft'
                       : 'border-paper-border dark:border-sumi-darkBorder text-sumi-muted'
                   }`}
                 >
                   {sc === 'hiragana'
-                    ? `平假名 ${selectedPair.hiragana}`
-                    : `片假名 ${selectedPair.katakana}`}
+                    ? `平假名 ${selectedPair.hiragana} · ${selectedHiraProgress}%`
+                    : `片假名 ${selectedPair.katakana} · ${selectedKataProgress}%`}
                 </button>
               ))}
             </div>
           )}
+
+          {/* Exact Proficiency Bar (Mobile Bottom Sheet) */}
+          <div className="mt-2.5">
+            <div className="flex items-center justify-between text-[11px] mb-1">
+              <span
+                className={`font-semibold ${
+                  activeProgress >= 100
+                    ? 'text-vermilion'
+                    : 'text-sumi dark:text-sumi-darkText'
+                }`}
+              >
+                {activeProgress >= 100
+                  ? '已完全掌握 100%'
+                  : `熟練度 ${activeProgress}%`}
+              </span>
+              <span className="text-sumi-muted dark:text-sumi-darkSubtle">
+                {activeScript === 'hiragana' ? '平假名' : '片假名'}
+              </span>
+            </div>
+            <div
+              className="h-1.5 w-full rounded-full bg-paper-border/80 dark:bg-sumi-darkBorder overflow-hidden"
+              role="progressbar"
+              aria-valuenow={activeProgress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={`${activeChar} 熟練度 ${activeProgress}%`}
+            >
+              {activeProgress > 0 && (
+                <div
+                  className={`h-full min-w-[6px] rounded-full transition-all duration-300 ${
+                    activeProgress >= 100
+                      ? 'bg-vermilion'
+                      : 'bg-amber-400 dark:bg-amber-400'
+                  }`}
+                  style={{ width: `${activeProgress}%` }}
+                />
+              )}
+            </div>
+          </div>
 
           {/* Compact travel word + action buttons */}
           <div className="mt-2.5 pt-2.5 border-t border-paper-border dark:border-sumi-darkBorder flex items-center justify-between gap-2">

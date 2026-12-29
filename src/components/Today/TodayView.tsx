@@ -41,6 +41,7 @@ import {
 interface TodayViewProps {
   data: StoredAppData;
   masteredSet: Set<string>;
+  kanaProgress: Record<string, number>;
   masteredCounts: { hiragana: number; katakana: number; total: number };
   onOpenPractice: (pairId: string, script: KanaScript) => void;
   onQuickLaunchQuiz: (presetId: QuizQuickLaunchId) => void;
@@ -53,6 +54,7 @@ interface TodayViewProps {
 export const TodayView: React.FC<TodayViewProps> = ({
   data,
   masteredSet,
+  kanaProgress,
   masteredCounts,
   onOpenPractice,
   onQuickLaunchQuiz,
@@ -73,22 +75,35 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Recommend next unmastered kana (Hiragana first, then Katakana)
+  // Recommend next kana with progress < 100 (Hiragana first, then Katakana)
   const nextRecommended = useMemo(() => {
+    const readProgress = (key: string) =>
+      Math.max(
+        0,
+        Math.min(100, kanaProgress[key] ?? (masteredSet.has(key) ? 100 : 0))
+      );
+
     for (const pair of KANA_LIST) {
       const k = getKanaKey('hiragana', pair.id);
-      if (!masteredSet.has(k)) {
-        return { pair, script: 'hiragana' as KanaScript };
+      const progress = readProgress(k);
+      if (progress < 100) {
+        return { pair, script: 'hiragana' as KanaScript, progress };
       }
     }
     for (const pair of KANA_LIST) {
       const k = getKanaKey('katakana', pair.id);
-      if (!masteredSet.has(k)) {
-        return { pair, script: 'katakana' as KanaScript };
+      const progress = readProgress(k);
+      if (progress < 100) {
+        return { pair, script: 'katakana' as KanaScript, progress };
       }
     }
-    return { pair: KANA_LIST[0], script: 'hiragana' as KanaScript };
-  }, [masteredSet]);
+    const fallbackKey = getKanaKey('hiragana', KANA_LIST[0].id);
+    return {
+      pair: KANA_LIST[0],
+      script: 'hiragana' as KanaScript,
+      progress: readProgress(fallbackKey),
+    };
+  }, [kanaProgress, masteredSet]);
 
   const dailyPhrase = useMemo(() => {
     const daySeed = Math.floor(Date.now() / (1000 * 60 * 60 * 24));
@@ -111,6 +126,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
       : 0;
 
   const recChar = getCharFromPair(nextRecommended.pair, nextRecommended.script);
+  const recProgress = nextRecommended.progress;
 
   const handleCopyJson = async () => {
     const json = exportDataAsJsonString(data);
@@ -219,6 +235,30 @@ export const TodayView: React.FC<TodayViewProps> = ({
               <div className="text-xs text-sumi-muted dark:text-sumi-darkSubtle mt-0.5 truncate">
                 {nextRecommended.script === 'hiragana' ? '平假名' : '片假名'}・
                 {nextRecommended.pair.rowLabel}
+              </div>
+              <div className="mt-2 flex items-center gap-2">
+                <div className="flex-1 h-1.5 rounded-full bg-paper-border/90 dark:bg-sumi-darkBg/80 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      recProgress >= 100 ? 'bg-vermilion' : 'bg-amber-400'
+                    }`}
+                    style={{
+                      width:
+                        recProgress > 0 ? `${Math.max(8, recProgress)}%` : '0%',
+                    }}
+                  />
+                </div>
+                <span
+                  className={`text-[11px] font-bold shrink-0 tabular-nums ${
+                    recProgress >= 100
+                      ? 'text-vermilion'
+                      : recProgress > 0
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : 'text-sumi-muted dark:text-sumi-darkSubtle'
+                  }`}
+                >
+                  熟練度 {recProgress}%
+                </span>
               </div>
             </div>
           </button>

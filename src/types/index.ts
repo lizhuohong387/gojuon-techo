@@ -195,6 +195,7 @@ export interface StoredAppData {
   version: number;
   updatedAt: string;
   mastered: string[]; // array of `${script}:${pairId}`
+  kanaProgress: Record<string, number>; // `${script}:${pairId}` -> 0..100
   mistakes: Record<string, MistakeRecord>;
   quizStats: QuizStats;
   daily: DailyActivity;

@@ -12,6 +12,39 @@ import {
   saveStoredData,
 } from '../utils/storage';
 
+function applyKanaProgressDelta(
+  prev: StoredAppData,
+  key: string,
+  delta: number
+): { nextKanaProgress: Record<string, number>; nextMastered: string[] } {
+  const prevVal =
+    prev.kanaProgress[key] ?? (prev.mastered.includes(key) ? 100 : 0);
+  let nextVal = prevVal;
+  if (delta > 0) {
+    nextVal = Math.min(100, Math.round(prevVal + delta));
+  } else if (delta < 0) {
+    nextVal = prevVal > 0 ? Math.max(10, Math.round(prevVal + delta)) : 0;
+  }
+
+  const nextKanaProgress: Record<string, number> = {
+    ...prev.kanaProgress,
+    [key]: nextVal,
+  };
+
+  let nextMastered = prev.mastered;
+  if (nextVal >= 100) {
+    if (!prev.mastered.includes(key)) {
+      nextMastered = [...prev.mastered, key];
+    }
+  } else if (delta < 0) {
+    if (prev.mastered.includes(key)) {
+      nextMastered = prev.mastered.filter((k) => k !== key);
+    }
+  }
+
+  return { nextKanaProgress, nextMastered };
+}
+
 export function useAppState() {
   const [data, setData] = useState<StoredAppData>(() => loadStoredData());
   const [speechStatus, setSpeechStatus] = useState<SpeechAvailability>('checking');
@@ -53,6 +86,22 @@ export function useAppState() {
     return { hiragana, katakana, total: hiragana + katakana };
   }, [data.mastered]);
 
+  const addKanaProgress = useCallback((key: string, delta: number) => {
+    setData((prev) => {
+      const { nextKanaProgress, nextMastered } = applyKanaProgressDelta(
+        prev,
+        key,
+        delta
+      );
+      return {
+        ...prev,
+        mastered: nextMastered,
+        kanaProgress: nextKanaProgress,
+        daily: delta > 0 ? bumpDailyActivity(prev.daily, key) : prev.daily,
+      };
+    });
+  }, []);
+
   const toggleMastered = useCallback((key: string) => {
     setData((prev) => {
       const exists = prev.mastered.includes(key);
@@ -62,6 +111,10 @@ export function useAppState() {
       return {
         ...prev,
         mastered: nextMastered,
+        kanaProgress: {
+          ...prev.kanaProgress,
+          [key]: exists ? 0 : 100,
+        },
         daily: !exists ? bumpDailyActivity(prev.daily, key) : prev.daily,
       };
     });
@@ -70,17 +123,27 @@ export function useAppState() {
   const setMastered = useCallback((key: string, mastered: boolean) => {
     setData((prev) => {
       const exists = prev.mastered.includes(key);
-      if (mastered && !exists) {
+      if (mastered) {
+        if (exists && prev.kanaProgress[key] === 100) return prev;
         return {
           ...prev,
-          mastered: [...prev.mastered, key],
-          daily: bumpDailyActivity(prev.daily, key),
+          mastered: exists ? prev.mastered : [...prev.mastered, key],
+          kanaProgress: {
+            ...prev.kanaProgress,
+            [key]: 100,
+          },
+          daily: !exists ? bumpDailyActivity(prev.daily, key) : prev.daily,
         };
       }
-      if (!mastered && exists) {
-        return { ...prev, mastered: prev.mastered.filter((k) => k !== key) };
-      }
-      return prev;
+      if (!exists && (prev.kanaProgress[key] ?? 0) === 0) return prev;
+      return {
+        ...prev,
+        mastered: exists ? prev.mastered.filter((k) => k !== key) : prev.mastered,
+        kanaProgress: {
+          ...prev.kanaProgress,
+          [key]: 0,
+        },
+      };
     });
   }, []);
 
@@ -91,30 +154,41 @@ export function useAppState() {
     }));
   }, []);
 
-  const recordQuizAnswer = useCallback((key: string, isCorrect: boolean) => {
-    setData((prev) => {
-      const nextStats = {
-        ...prev.quizStats,
-        totalAnswered: prev.quizStats.totalAnswered + 1,
-        totalCorrect: prev.quizStats.totalCorrect + (isCorrect ? 1 : 0),
-      };
-      const nextMistakes = { ...prev.mistakes };
-      if (!isCorrect) {
-        const existing = nextMistakes[key];
-        nextMistakes[key] = {
+  const recordQuizAnswer = useCallback(
+    (key: string, isCorrect: boolean, progressDelta?: number) => {
+      setData((prev) => {
+        const delta = progressDelta ?? (isCorrect ? 25 : -15);
+        const { nextKanaProgress, nextMastered } = applyKanaProgressDelta(
+          prev,
           key,
-          count: existing ? existing.count + 1 : 1,
-          lastMissedAt: new Date().toISOString(),
+          delta
+        );
+        const nextStats = {
+          ...prev.quizStats,
+          totalAnswered: prev.quizStats.totalAnswered + 1,
+          totalCorrect: prev.quizStats.totalCorrect + (isCorrect ? 1 : 0),
         };
-      }
-      return {
-        ...prev,
-        quizStats: nextStats,
-        mistakes: nextMistakes,
-        daily: bumpDailyActivity(prev.daily, key),
-      };
-    });
-  }, []);
+        const nextMistakes = { ...prev.mistakes };
+        if (!isCorrect) {
+          const existing = nextMistakes[key];
+          nextMistakes[key] = {
+            key,
+            count: existing ? existing.count + 1 : 1,
+            lastMissedAt: new Date().toISOString(),
+          };
+        }
+        return {
+          ...prev,
+          mastered: nextMastered,
+          kanaProgress: nextKanaProgress,
+          quizStats: nextStats,
+          mistakes: nextMistakes,
+          daily: bumpDailyActivity(prev.daily, key),
+        };
+      });
+    },
+    []
+  );
 
   const recordQuizSessionComplete = useCallback(() => {
     setData((prev) => ({
@@ -194,9 +268,11 @@ export function useAppState() {
 
   return {
     data,
+    kanaProgress: data.kanaProgress,
     masteredSet,
     masteredCounts,
     speechStatus,
+    addKanaProgress,
     toggleMastered,
     setMastered,
     markPracticed,

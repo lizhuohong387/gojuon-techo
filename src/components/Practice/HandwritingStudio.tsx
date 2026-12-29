@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -25,9 +25,11 @@ interface HandwritingStudioProps {
   selectedScript: KanaScript;
   onChangeTarget: (pairId: string, script: KanaScript) => void;
   masteredSet: Set<string>;
+  kanaProgress: Record<string, number>;
   onToggleMastered: (key: string) => void;
   onSetMastered: (key: string, mastered: boolean) => void;
-  onMarkPracticed: (key: string) => void;
+  onAddKanaProgress: (key: string, delta: number) => void;
+  onMarkPracticed?: (key: string) => void;
   theme: ThemeMode;
 }
 
@@ -36,9 +38,10 @@ export const HandwritingStudio: React.FC<HandwritingStudioProps> = ({
   selectedScript,
   onChangeTarget,
   masteredSet,
+  kanaProgress,
   onToggleMastered,
   onSetMastered,
-  onMarkPracticed,
+  onAddKanaProgress,
   theme,
 }) => {
   const [padMode, setPadMode] = useState<Exclude<WritingPadMode, 'memory'>>('guided');
@@ -46,6 +49,11 @@ export const HandwritingStudio: React.FC<HandwritingStudioProps> = ({
   const [showGuide, setShowGuide] = useState(true);
   const [showPicker, setShowPicker] = useState(false);
   const [justCompleted, setJustCompleted] = useState(false);
+  const [completionGain, setCompletionGain] = useState<{
+    delta: number;
+    prevProgress: number;
+    nextProgress: number;
+  } | null>(null);
 
   const currentIdx = useMemo(() => {
     const idx = KANA_LIST.findIndex((k) => k.id === selectedPairId);
@@ -56,12 +64,22 @@ export const HandwritingStudio: React.FC<HandwritingStudioProps> = ({
   const currentChar = getCharFromPair(currentPair, selectedScript);
   const currentHex = getHexFromPair(currentPair, selectedScript);
   const currentKey = getKanaKey(selectedScript, currentPair.id);
-  const isMastered = masteredSet.has(currentKey);
+  const currentProgress = Math.max(
+    0,
+    Math.min(100, kanaProgress[currentKey] ?? (masteredSet.has(currentKey) ? 100 : 0))
+  );
+  const isMastered = currentProgress >= 100 || masteredSet.has(currentKey);
   const mnemonic = getMnemonicFromPair(currentPair, selectedScript);
+
+  useEffect(() => {
+    setJustCompleted(false);
+    setCompletionGain(null);
+  }, [currentKey]);
 
   const goToIndex = (idx: number, script: KanaScript = selectedScript) => {
     const wrapped = (idx + KANA_LIST.length) % KANA_LIST.length;
     setJustCompleted(false);
+    setCompletionGain(null);
     onChangeTarget(KANA_LIST[wrapped].id, script);
   };
 
@@ -115,6 +133,7 @@ export const HandwritingStudio: React.FC<HandwritingStudioProps> = ({
                   type="button"
                   onClick={() => {
                     setJustCompleted(false);
+                    setCompletionGain(null);
                     onChangeTarget(currentPair.id, sc);
                   }}
                   className={`min-h-[38px] px-2.5 rounded-lg text-xs font-semibold transition-all ${
@@ -140,6 +159,38 @@ export const HandwritingStudio: React.FC<HandwritingStudioProps> = ({
           </div>
         </div>
 
+        {/* Current Kana Proficiency Progress Bar */}
+        <div className="mt-2.5 pt-2 border-t border-paper-border/70 dark:border-sumi-darkBorder/70 flex items-center gap-2.5">
+          <span
+            className={`text-[11px] font-bold shrink-0 tabular-nums ${
+              currentProgress >= 100
+                ? 'text-vermilion'
+                : currentProgress > 0
+                ? 'text-amber-600 dark:text-amber-400'
+                : 'text-sumi-muted dark:text-sumi-darkSubtle'
+            }`}
+          >
+            熟練度 {currentProgress}%
+          </span>
+          <div className="flex-1 h-1.5 rounded-full bg-paper-border/80 dark:bg-sumi-darkBorder overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                currentProgress >= 100 ? 'bg-vermilion' : 'bg-amber-400'
+              }`}
+              style={{
+                width:
+                  currentProgress > 0 ? `${Math.max(6, currentProgress)}%` : '0%',
+              }}
+            />
+          </div>
+          {currentProgress >= 100 && (
+            <span className="text-[11px] font-semibold text-vermilion inline-flex items-center gap-0.5 shrink-0">
+              <Check className="w-3 h-3 stroke-[2.5]" />
+              <span>已掌握</span>
+            </span>
+          )}
+        </div>
+
         {/* Collapsible 46-kana strip (keeps mobile first screen clean!) */}
         {showPicker && (
           <div className="mt-3 pt-3 border-t border-paper-border dark:border-sumi-darkBorder flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
@@ -147,7 +198,9 @@ export const HandwritingStudio: React.FC<HandwritingStudioProps> = ({
               const ch = getCharFromPair(pair, selectedScript);
               const key = getKanaKey(selectedScript, pair.id);
               const active = pair.id === currentPair.id;
-              const done = masteredSet.has(key);
+              const prog = kanaProgress[key] ?? (masteredSet.has(key) ? 100 : 0);
+              const done = prog >= 100;
+              const inProgress = prog > 0 && prog < 100;
               return (
                 <button
                   key={pair.id}
@@ -173,6 +226,9 @@ export const HandwritingStudio: React.FC<HandwritingStudioProps> = ({
                   {done && !active && (
                     <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-vermilion" />
                   )}
+                  {inProgress && !active && (
+                    <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />
+                  )}
                 </button>
               );
             })}
@@ -191,6 +247,7 @@ export const HandwritingStudio: React.FC<HandwritingStudioProps> = ({
               onClick={() => {
                 setPadMode('guided');
                 setJustCompleted(false);
+                setCompletionGain(null);
               }}
               className={`min-h-[38px] rounded-lg text-xs sm:text-sm font-semibold transition-all ${
                 padMode === 'guided'
@@ -205,6 +262,7 @@ export const HandwritingStudio: React.FC<HandwritingStudioProps> = ({
               onClick={() => {
                 setPadMode('free');
                 setJustCompleted(false);
+                setCompletionGain(null);
               }}
               className={`min-h-[38px] rounded-lg text-xs sm:text-sm font-semibold transition-all ${
                 padMode === 'free'
@@ -226,11 +284,38 @@ export const HandwritingStudio: React.FC<HandwritingStudioProps> = ({
             onToggleGrid={() => setShowGrid((v) => !v)}
             onToggleGuide={() => setShowGuide((v) => !v)}
             onCompleteCharacter={() => {
+              const delta = 35;
+              const nextProgress = Math.min(100, currentProgress + delta);
               setJustCompleted(true);
-              onMarkPracticed(currentKey);
+              setCompletionGain({
+                delta,
+                prevProgress: currentProgress,
+                nextProgress,
+              });
+              onAddKanaProgress(currentKey, delta);
               speakJapanese(currentChar, 1.0);
             }}
           />
+
+          {/* Motivating Proficiency Gain Pill */}
+          {completionGain && (
+            <div
+              className={`w-full max-w-[360px] mt-2.5 px-3 py-1.5 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 border transition-all ${
+                completionGain.nextProgress >= 100
+                  ? 'bg-vermilion-soft dark:bg-vermilion-darkSoft border-vermilion/30 text-vermilion'
+                  : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300/70 dark:border-amber-700/60 text-amber-800 dark:text-amber-300'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span className="tabular-nums">
+                {completionGain.nextProgress >= 100
+                  ? completionGain.prevProgress < 100
+                    ? `熟練度 +${completionGain.delta}%・已滿 100% 完全掌握！`
+                    : '已滿 100% 完全掌握！'
+                  : `熟練度 +${completionGain.delta}% → ${completionGain.nextProgress}%`}
+              </span>
+            </div>
+          )}
 
           {/* Thumb Navigation & One-Tap Master → Next Bar */}
           <div className="w-full max-w-[360px] mt-3 pt-3 border-t border-paper-border dark:border-sumi-darkBorder flex items-center gap-2">
@@ -260,7 +345,11 @@ export const HandwritingStudio: React.FC<HandwritingStudioProps> = ({
             ) : (
               <button
                 type="button"
-                onClick={() => onToggleMastered(currentKey)}
+                onClick={() => {
+                  setJustCompleted(false);
+                  setCompletionGain(null);
+                  onToggleMastered(currentKey);
+                }}
                 className="min-h-[46px] flex-1 px-3 rounded-xl border border-emerald-600/40 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 text-sm font-semibold flex items-center justify-center gap-1.5"
               >
                 <Check className="w-4 h-4" />

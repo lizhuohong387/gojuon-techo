@@ -53,7 +53,7 @@ interface QuizViewProps {
   onToggleAutoAdvance: () => void;
   quickLaunchRequest?: { id: QuizQuickLaunchId; nonce: number } | null;
   onConsumeQuickLaunch?: () => void;
-  onRecordAnswer: (key: string, isCorrect: boolean) => void;
+  onRecordAnswer: (key: string, isCorrect: boolean, progressDelta?: number) => void;
   onCompleteSession: () => void;
   onOpenPractice: (pairId: string, script: KanaScript) => void;
   theme: ThemeMode;
@@ -79,6 +79,14 @@ interface SessionSummaryRecord {
   romaji: string;
   explanation: string;
   isCorrect: boolean;
+}
+
+function getStandardProgressDelta(
+  type: QuizQuestionType,
+  isCorrect: boolean
+): number {
+  if (!isCorrect) return -15;
+  return type === 'type-romaji' ? 20 : 25;
 }
 
 function shuffleLocal<T>(arr: T[]): T[] {
@@ -139,11 +147,18 @@ export const QuizView: React.FC<QuizViewProps> = ({
   const [selectedRightKey, setSelectedRightKey] = useState<string | null>(null);
   const [matchedKeys, setMatchedKeys] = useState<Set<string>>(new Set());
   const [wrongPairFlash, setWrongPairFlash] = useState<{ left: string; right: string } | null>(null);
+  const [lastMatchedGain, setLastMatchedGain] = useState<{
+    char: string;
+    romaji: string;
+  } | null>(null);
 
   // Handwriting memory quiz state
   const [hwItems, setHwItems] = useState<HandwritingQuizItem[]>([]);
   const [hwIndex, setHwIndex] = useState(0);
   const [hwState, setHwState] = useState<'writing' | 'passed' | 'revealed'>('writing');
+  const [hwLastOutcome, setHwLastOutcome] = useState<
+    'clean' | 'failed' | 'revealed' | null
+  >(null);
 
   const [sessionRecords, setSessionRecords] = useState<SessionSummaryRecord[]>([]);
 
@@ -175,6 +190,7 @@ export const QuizView: React.FC<QuizViewProps> = ({
     setSelectedRightKey(null);
     setMatchedKeys(new Set());
     setWrongPairFlash(null);
+    setLastMatchedGain(null);
   }, []);
 
   const launchWithConfig = useCallback(
@@ -200,6 +216,7 @@ export const QuizView: React.FC<QuizViewProps> = ({
         setHwItems(items);
         setHwIndex(0);
         setHwState('writing');
+        setHwLastOutcome(null);
         setPhase('playing');
         return;
       }
@@ -334,7 +351,11 @@ export const QuizView: React.FC<QuizViewProps> = ({
 
   const finalizeStandardAnswer = useCallback(
     (q: QuizQuestion, isCorrect: boolean) => {
-      onRecordAnswer(q.targetKey, isCorrect);
+      onRecordAnswer(
+        q.targetKey,
+        isCorrect,
+        getStandardProgressDelta(q.type, isCorrect)
+      );
       setSessionRecords((prev) => [
         ...prev,
         {
@@ -456,7 +477,8 @@ export const QuizView: React.FC<QuizViewProps> = ({
     const isMatch = leftKey === rightKey;
     if (isMatch) {
       if (audioSupported) speakJapanese(leftItem.char, 1.0);
-      onRecordAnswer(leftItem.key, true);
+      onRecordAnswer(leftItem.key, true, 20);
+      setLastMatchedGain({ char: leftItem.char, romaji: leftItem.romaji });
       setSessionRecords((prev) => [
         ...prev,
         {
@@ -487,7 +509,8 @@ export const QuizView: React.FC<QuizViewProps> = ({
         }, 550);
       }
     } else {
-      onRecordAnswer(leftItem.key, false);
+      onRecordAnswer(leftItem.key, false, -15);
+      setLastMatchedGain(null);
       setSessionRecords((prev) => [
         ...prev,
         {
@@ -533,6 +556,7 @@ export const QuizView: React.FC<QuizViewProps> = ({
     if (hwIndex + 1 < hwItems.length) {
       setHwIndex((i) => i + 1);
       setHwState('writing');
+      setHwLastOutcome(null);
     } else {
       onCompleteSession();
       setPhase('summary');
@@ -1057,9 +1081,20 @@ export const QuizView: React.FC<QuizViewProps> = ({
         </div>
 
         <section className="bg-paper-card dark:bg-sumi-darkCard border border-paper-border dark:border-sumi-darkBorder rounded-2xl p-4 sm:p-6 shadow-stationery">
-          <p className="text-xs text-center text-sumi-muted dark:text-sumi-darkSubtle mb-4">
-            點選左邊假名同右邊對應羅馬拼音即可配對消除
-          </p>
+          <div className="min-h-[28px] mb-3 flex items-center justify-center">
+            {lastMatchedGain ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="jp-text">{lastMatchedGain.char}</span>
+                <span>({lastMatchedGain.romaji})</span>
+                <span className="tabular-nums">+20%</span>
+              </span>
+            ) : (
+              <p className="text-xs text-center text-sumi-muted dark:text-sumi-darkSubtle">
+                點選左邊假名同右邊對應羅馬拼音即可配對消除
+              </p>
+            )}
+          </div>
 
           <div className="grid grid-cols-2 gap-3 sm:gap-4">
             {/* Left column: Kana */}
@@ -1182,7 +1217,8 @@ export const QuizView: React.FC<QuizViewProps> = ({
               if (hwState !== 'writing') return;
               const isClean = errs <= 2;
               setHwState('passed');
-              onRecordAnswer(activeHwItem.key, isClean);
+              setHwLastOutcome(isClean ? 'clean' : 'failed');
+              onRecordAnswer(activeHwItem.key, isClean, isClean ? 40 : -15);
               setSessionRecords((prev) => [
                 ...prev,
                 {
@@ -1207,7 +1243,8 @@ export const QuizView: React.FC<QuizViewProps> = ({
                 type="button"
                 onClick={() => {
                   setHwState('revealed');
-                  onRecordAnswer(activeHwItem.key, false);
+                  setHwLastOutcome('revealed');
+                  onRecordAnswer(activeHwItem.key, false, -15);
                   setSessionRecords((prev) => [
                     ...prev,
                     {
@@ -1225,6 +1262,23 @@ export const QuizView: React.FC<QuizViewProps> = ({
               </button>
             ) : (
               <div className="w-full space-y-2.5">
+                {hwLastOutcome === 'clean' && (
+                  <div className="p-2.5 rounded-xl border border-emerald-500/40 bg-emerald-50/70 dark:bg-emerald-950/30 flex items-center justify-between gap-2 text-xs font-bold">
+                    <span className="inline-flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span>默寫過關！</span>
+                    </span>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-600/15 dark:bg-emerald-400/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[11px] font-bold tabular-nums">
+                      +40%
+                    </span>
+                  </div>
+                )}
+                {hwLastOutcome === 'failed' && (
+                  <div className="p-2.5 rounded-xl border border-vermilion/40 bg-vermilion-soft/60 dark:bg-vermilion-darkSoft/70 flex items-center gap-1.5 text-xs font-semibold text-vermilion">
+                    <XCircle className="w-4 h-4 shrink-0" />
+                    <span>筆順誤差較多，已加入錯題本以便重溫</span>
+                  </div>
+                )}
                 <div className="p-2.5 rounded-xl bg-paper-muted/70 dark:bg-sumi-darkMuted text-xs leading-relaxed flex items-start gap-2">
                   <Sparkles className="w-4 h-4 text-vermilion shrink-0 mt-0.5" />
                   <span>
@@ -1467,12 +1521,15 @@ export const QuizView: React.FC<QuizViewProps> = ({
             )}
 
             <div className="flex-1 min-w-0 text-center sm:text-left">
-              <div className="flex items-center justify-center sm:justify-start gap-2 font-bold text-base">
+              <div className="flex items-center justify-center sm:justify-start flex-wrap gap-2 font-bold text-base">
                 {isCurrentCorrect ? (
                   <>
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     <span className="text-emerald-800 dark:text-emerald-300">
                       {autoAdvanceQuiz ? '答啱咗！即將跳往下一題…' : '答啱咗！'}
+                    </span>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-600/15 dark:bg-emerald-400/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 tabular-nums">
+                      +{getStandardProgressDelta(activeQuestion.type, true)}%
                     </span>
                   </>
                 ) : (

@@ -2,7 +2,7 @@ import type { DailyActivity, StoredAppData } from '../types';
 
 const STORAGE_KEY = 'gojuon-notebook:data:v1';
 const LEGACY_STORAGE_KEY = 'gojuon_techo_data_v1';
-export const DATA_VERSION = 2;
+export const DATA_VERSION = 3;
 
 export function getLocalDateKey(date = new Date()): string {
   const y = date.getFullYear();
@@ -64,6 +64,7 @@ export function createDefaultData(): StoredAppData {
     version: DATA_VERSION,
     updatedAt: new Date().toISOString(),
     mastered: [],
+    kanaProgress: {},
     mistakes: {},
     quizStats: {
       totalAnswered: 0,
@@ -121,14 +122,37 @@ export function sanitizeImportedData(input: unknown): StoredAppData {
 
   const obj = input as Record<string, unknown>;
   const masteredRaw = Array.isArray(obj.mastered) ? obj.mastered : [];
-  const mastered = Array.from(
-    new Set(
-      masteredRaw.filter(
-        (item): item is string =>
-          typeof item === 'string' && /^(hiragana|katakana):[a-z]+$/.test(item)
-      )
+  const masteredSet = new Set(
+    masteredRaw.filter(
+      (item): item is string =>
+        typeof item === 'string' && /^(hiragana|katakana):[a-z]+$/.test(item)
     )
   );
+
+  const kanaProgress: Record<string, number> = {};
+  if (
+    obj.kanaProgress &&
+    typeof obj.kanaProgress === 'object' &&
+    !Array.isArray(obj.kanaProgress)
+  ) {
+    for (const [k, v] of Object.entries(obj.kanaProgress as Record<string, unknown>)) {
+      if (!/^(hiragana|katakana):[a-z]+$/.test(k)) continue;
+      if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+      kanaProgress[k] = Math.max(0, Math.min(100, Math.round(v)));
+    }
+  }
+
+  for (const key of masteredSet) {
+    if (kanaProgress[key] === undefined || kanaProgress[key] < 100) {
+      kanaProgress[key] = 100;
+    }
+  }
+  for (const [key, value] of Object.entries(kanaProgress)) {
+    if (value >= 100) {
+      masteredSet.add(key);
+    }
+  }
+  const mastered = Array.from(masteredSet);
 
   const mistakes: StoredAppData['mistakes'] = {};
   if (obj.mistakes && typeof obj.mistakes === 'object' && !Array.isArray(obj.mistakes)) {
@@ -190,6 +214,7 @@ export function sanitizeImportedData(input: unknown): StoredAppData {
     version: DATA_VERSION,
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : fallback.updatedAt,
     mastered,
+    kanaProgress,
     mistakes,
     quizStats: {
       totalAnswered,
